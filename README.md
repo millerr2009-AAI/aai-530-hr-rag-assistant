@@ -41,8 +41,8 @@ They are not an official employee handbook or a source of legal advice.
 
 The seven fictional HR documents are committed under `data/hr_documents/`.
 
-The component interface, the integration pipeline, the command-line interface, TF-IDF
-retrieval and the contract tests are in place. Answer generation and the evaluation are in
+The component interface, the integration pipeline, the command-line interface, Arslan's
+optimized TF-IDF retrieval and the contract tests are in place. Answer generation and the evaluation are in
 development, so answers currently come from a stub generator over real retrieved passages.
 
 ## Data and Security
@@ -87,8 +87,7 @@ Or run fully stubbed, with no retrieval index built:
 python -m hr_assistant.cli --demo -q "How do I enroll in benefits?"
 ```
 
-Both are run from the repository root. Add `--corpus PATH` to point at a different
-document folder.
+Both are run from the repository root.
 
 Run the contract tests:
 

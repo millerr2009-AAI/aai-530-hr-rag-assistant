@@ -98,18 +98,22 @@ still ignored.
 
 ## Status: retrieval is wired in
 
-`src/hr_assistant/retrieval.py` holds Arslan's TF-IDF retrieval, moved out of
-`Feature2_HR_Document_Search_and_Retrieval_Fixed.ipynb` so it can be imported. The algorithm
-is unchanged; it now emits the shared `Passage` instead of the notebook's own class, whose
-`document_id`/`title` fields the pipeline and the evaluation do not read. `adapt_passage()`
-converts notebook Passages for anyone still working there.
+`src/hr_assistant/retrieval.py` is Arslan's module. It builds against this contract directly,
+so no adaptation is needed:
 
 ```python
-from hr_assistant.retrieval import TfidfRetriever
+from hr_assistant.retrieval import build_index
 from hr_assistant.pipeline import HRAssistant
 
-assistant = HRAssistant(TfidfRetriever(), generator, k=4)
+assistant = HRAssistant(build_index(), generator, k=4)
 ```
+
+`build_index()` is `lru_cache`d and returns an `OptimizedHRRetriever`, which adds query
+expansion and a vocabulary-coverage gate on top of the plain TF-IDF `HRRetriever`. It scores
+7/7 on the baseline retrieval checks, where plain TF-IDF scores 6/7.
+
+`adapt_passage()` converts notebook-style Passages for anyone still working in
+`Feature2_HR_Document_Search_and_Retrieval_Fixed.ipynb`.
 
 Only the generator is still a stub.
 
