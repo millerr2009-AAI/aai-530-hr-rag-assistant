@@ -41,9 +41,9 @@ They are not an official employee handbook or a source of legal advice.
 
 The seven fictional HR documents are committed under `data/hr_documents/`.
 
-The component interface, the integration pipeline, the command-line interface and the
-contract tests are in place and run against stub components. Retrieval, answer generation
-and the evaluation are in development.
+The component interface, the integration pipeline, the command-line interface, TF-IDF
+retrieval and the contract tests are in place. Answer generation and the evaluation are in
+development, so answers currently come from a stub generator over real retrieved passages.
 
 ## Data and Security
 
@@ -73,13 +73,22 @@ API keys go in a local `.env` file, which is gitignored. Copy `.env.example` and
 cp .env.example .env
 ```
 
-Run the assistant against the stub components, which need no API key and no index:
+Run with real TF-IDF retrieval. No API key is needed; the generator falls back to the
+stub until `generation.py` exists:
 
 ```bash
-cd src
-python -m hr_assistant.cli --demo -q "How do I enroll in benefits?"
-python -m hr_assistant.cli --demo                      # interactive
+python -m hr_assistant.cli -q "How do I enroll in benefits?"
+python -m hr_assistant.cli                             # interactive
 ```
+
+Or run fully stubbed, with no retrieval index built:
+
+```bash
+python -m hr_assistant.cli --demo -q "How do I enroll in benefits?"
+```
+
+Both are run from the repository root. Add `--corpus PATH` to point at a different
+document folder.
 
 Run the contract tests:
 

@@ -60,6 +60,10 @@ class Passage:
     doc_title: str      # e.g. "Benefits Enrollment"
     section: str        # e.g. "How to enroll"
     score: float = 0.0  # retriever's relevance score; higher is more relevant
+    # Optional provenance the retriever already parses. Defaulted so existing callers and
+    # any hand-built Passage keep working.
+    source_file: str = ""   # e.g. "03_Benefits_Enrollment.txt"
+    version: str = ""       # e.g. "1.0"
 
     def citation(self) -> str:
         """Human-readable source label, used in answers and in the evaluation table."""

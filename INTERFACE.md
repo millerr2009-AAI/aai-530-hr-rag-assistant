@@ -10,7 +10,7 @@ component, say so and we change it once, here, rather than each of us adapting a
 
 | Component | Owner | Produces | Lives in |
 |---|---|---|---|
-| Document loading, chunking, retrieval | Arslan | `list[Passage]` | `src/hr_assistant/retrieval.py` |
+| Document loading, chunking, retrieval | Arslan | `list[Passage]` | `src/hr_assistant/retrieval.py` (wired) |
 | Prompting and answer generation | Christian | `Answer` | `src/hr_assistant/generation.py` |
 | Interface, pipeline, error handling, docs | Faisal | `AskResult` | `src/hr_assistant/pipeline.py`, `cli.py` |
 | Test questions, evaluation, results tables | Russell | metrics | `evaluation/` |
@@ -95,6 +95,23 @@ Note `.gitignore` now excludes `data/*` rather than `data/`, with `!data/hr_docu
 Git cannot re-include a path inside an excluded directory, so the original pattern made the
 corpus impossible to commit. Local scratch files and generated indexes under `data/` are
 still ignored.
+
+## Status: retrieval is wired in
+
+`src/hr_assistant/retrieval.py` holds Arslan's TF-IDF retrieval, moved out of
+`Feature2_HR_Document_Search_and_Retrieval_Fixed.ipynb` so it can be imported. The algorithm
+is unchanged; it now emits the shared `Passage` instead of the notebook's own class, whose
+`document_id`/`title` fields the pipeline and the evaluation do not read. `adapt_passage()`
+converts notebook Passages for anyone still working there.
+
+```python
+from hr_assistant.retrieval import TfidfRetriever
+from hr_assistant.pipeline import HRAssistant
+
+assistant = HRAssistant(TfidfRetriever(), generator, k=4)
+```
+
+Only the generator is still a stub.
 
 ## Build against the stubs
 

@@ -15,7 +15,7 @@ import argparse
 import logging
 import sys
 
-from .contracts import Answer, Generator, Passage, Retriever
+from .contracts import CORPUS_DIR, Answer, Generator, Passage, Retriever
 from .pipeline import HRAssistant, PipelineError, format_answer
 from .stubs import StubGenerator, StubRetriever
 
@@ -25,20 +25,25 @@ Type 'quit' or press Ctrl-D to exit.
 """
 
 
-def build_assistant(use_stubs: bool, k: int = 4) -> HRAssistant:
+def build_assistant(use_stubs: bool, k: int = 4,
+                    corpus_dir: str = CORPUS_DIR) -> HRAssistant:
     """Choose the components. This is the only place that names concrete classes."""
     if use_stubs:
         return HRAssistant(retriever=StubRetriever(), generator=StubGenerator(), k=k)
 
     # ---- COMPONENT WIRING -------------------------------------------------------
-    # from .retrieval import HRRetriever          # Arslan
-    # from .generation import GeminiGenerator     # Christian
-    # return HRAssistant(retriever=HRRetriever(), generator=GeminiGenerator(), k=k)
+    from .retrieval import TfidfRetriever           # Arslan's TF-IDF retrieval
+    retriever = TfidfRetriever(corpus_dir=corpus_dir)
+
+    try:
+        from .generation import GeminiGenerator     # Christian, not written yet
+        generator = GeminiGenerator()
+    except ImportError:
+        print("note: generation.py is not available yet, so answers come from the stub "
+              "generator.\n      Retrieval below is real.\n", file=sys.stderr)
+        generator = StubGenerator()
     # -----------------------------------------------------------------------------
-    raise SystemExit(
-        "The real retriever and generator are not wired up yet.\n"
-        "Run with --demo to exercise the pipeline against the stub components."
-    )
+    return HRAssistant(retriever=retriever, generator=generator, k=k)
 
 
 def ask_once(assistant: HRAssistant, question: str, show_timing: bool = True) -> int:
@@ -76,12 +81,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-k", type=int, default=4, help="passages to retrieve (default 4)")
     ap.add_argument("--no-timing", action="store_true", help="hide timing output")
     ap.add_argument("-v", "--verbose", action="store_true", help="show component warnings")
+    ap.add_argument("--corpus", default=CORPUS_DIR,
+                    help=f"corpus directory (default {CORPUS_DIR})")
     args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.WARNING if args.verbose else logging.ERROR,
                         format="%(levelname)s %(name)s: %(message)s")
 
-    assistant = build_assistant(use_stubs=args.demo, k=args.k)
+    assistant = build_assistant(use_stubs=args.demo, k=args.k, corpus_dir=args.corpus)
     if args.question:
         return ask_once(assistant, args.question, show_timing=not args.no_timing)
     return interactive(assistant, show_timing=not args.no_timing)
