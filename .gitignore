@@ -248,3 +248,7 @@ chroma_db/
 .idea/
 .DS_Store
 Thumbs.db
+
+# The corpus lives in data/hr_documents/ only. Root-level copies came in from a feature
+# branch; two copies means retrieval and evaluation can silently read different text.
+/0?_*.txt

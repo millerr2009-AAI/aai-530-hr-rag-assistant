@@ -25,15 +25,14 @@ Type 'quit' or press Ctrl-D to exit.
 """
 
 
-def build_assistant(use_stubs: bool, k: int = 4,
-                    corpus_dir: str = CORPUS_DIR) -> HRAssistant:
+def build_assistant(use_stubs: bool, k: int = 4) -> HRAssistant:
     """Choose the components. This is the only place that names concrete classes."""
     if use_stubs:
         return HRAssistant(retriever=StubRetriever(), generator=StubGenerator(), k=k)
 
     # ---- COMPONENT WIRING -------------------------------------------------------
-    from .retrieval import TfidfRetriever           # Arslan's TF-IDF retrieval
-    retriever = TfidfRetriever(corpus_dir=corpus_dir)
+    from .retrieval import build_index              # Arslan's OptimizedHRRetriever
+    retriever = build_index()                       # lru_cached, so built once
 
     try:
         from .generation import GeminiGenerator     # Christian, not written yet
@@ -81,14 +80,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("-k", type=int, default=4, help="passages to retrieve (default 4)")
     ap.add_argument("--no-timing", action="store_true", help="hide timing output")
     ap.add_argument("-v", "--verbose", action="store_true", help="show component warnings")
-    ap.add_argument("--corpus", default=CORPUS_DIR,
-                    help=f"corpus directory (default {CORPUS_DIR})")
     args = ap.parse_args(argv)
 
     logging.basicConfig(level=logging.WARNING if args.verbose else logging.ERROR,
                         format="%(levelname)s %(name)s: %(message)s")
 
-    assistant = build_assistant(use_stubs=args.demo, k=args.k, corpus_dir=args.corpus)
+    assistant = build_assistant(use_stubs=args.demo, k=args.k)
     if args.question:
         return ask_once(assistant, args.question, show_timing=not args.no_timing)
     return interactive(assistant, show_timing=not args.no_timing)

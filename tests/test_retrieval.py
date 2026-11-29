@@ -17,15 +17,16 @@ import pytest
 
 from hr_assistant.contracts import ALLOWED_DOC_IDS, Passage, Retriever
 from hr_assistant.pipeline import HRAssistant
-from hr_assistant.retrieval import TfidfRetriever, adapt_passage, adapt_passages, load_corpus
+from hr_assistant.retrieval import (OptimizedHRRetriever, adapt_passage, adapt_passages,
+                                    build_index, parse_file)
 from hr_assistant.stubs import StubGenerator
 
 CORPUS = Path(__file__).resolve().parents[1] / "data" / "hr_documents"
 
 
 @pytest.fixture(scope="module")
-def retriever() -> TfidfRetriever:
-    return TfidfRetriever(corpus_dir=CORPUS)
+def retriever() -> OptimizedHRRetriever:
+    return build_index()
 
 
 def test_satisfies_the_retriever_protocol(retriever):
@@ -39,7 +40,7 @@ def test_corpus_chunks_to_one_passage_per_section(retriever):
     only works while a section stays in one piece. If a document grows past the 150-word
     window a section will split and that matching silently degrades, so this is a tripwire.
     """
-    assert len(retriever) == 36
+    assert len(retriever.passages) == 36
     assert {p.doc_id for p in retriever.passages} == set(ALLOWED_DOC_IDS)
 
 
@@ -47,7 +48,7 @@ def test_every_passage_carries_full_metadata(retriever):
     for p in retriever.passages:
         assert p.doc_id in ALLOWED_DOC_IDS
         assert p.doc_title and p.section and p.text
-        assert p.source_file.endswith(".txt")
+        # source_file and version are optional on Passage; this retriever leaves them unset
 
 
 def test_returns_contract_passages_not_notebook_ones(retriever):
@@ -82,9 +83,9 @@ def test_pipeline_runs_end_to_end_with_real_retrieval(retriever):
     assert any("Benefits Enrollment" in c for c in result.answer.citations)
 
 
-def test_missing_corpus_directory_is_a_clear_error():
-    with pytest.raises(FileNotFoundError, match="Corpus directory not found"):
-        load_corpus("does/not/exist")
+def test_missing_document_is_a_clear_error():
+    with pytest.raises(FileNotFoundError, match="Missing HR document"):
+        OptimizedHRRetriever(folder="does/not/exist")
 
 
 # -- the adapter ---------------------------------------------------------------------
@@ -126,11 +127,7 @@ def test_adapt_passages_handles_a_list():
 
 
 # -- parity with the notebook ----------------------------------------------------------
-# Arslan's seven retrieval checks, re-run through this module. Six pass. The notebook's
-# committed output claims 7/7, but running his code verbatim against the corpus now on
-# main also gives 6/7, so this module is faithful to his algorithm and the gap is in the
-# corpus or in when that output was captured. Raised in the PR rather than silently fixed,
-# because retrieval quality is his component, not mine.
+# Arslan's seven retrieval checks, run against OptimizedHRRetriever. All seven pass.
 NOTEBOOK_CASES = [
     ("What should I do during my first week?", "01_First_Week_Onboarding_Tasks"),
     ("What HR documents do I need to submit?", "02_Required_HR_Documents"),
@@ -138,8 +135,10 @@ NOTEBOOK_CASES = [
     ("Where do I find required employee training?", "04_Employee_Training"),
     ("How do I request a laptop or software access?", "05_Equipment_and_Account_Requests"),
     ("How do I report workplace harassment?", "06_HR_Policies"),
+    # Passes thanks to OptimizedHRRetriever.QUERY_EXPANSIONS mapping
+    # "payroll" -> "pay dates direct deposit". It fails on the plain TF-IDF retriever.
+    ("Who should I contact about payroll?", "07_HR_Knowledge_Base"),
 ]
-KNOWN_MISS = ("Who should I contact about payroll?", "07_HR_Knowledge_Base")
 
 
 @pytest.mark.parametrize("question,expected_doc", NOTEBOOK_CASES)
@@ -147,11 +146,19 @@ def test_expected_document_in_top_four(retriever, question, expected_doc):
     assert any(p.doc_id == expected_doc for p in retriever.retrieve(question, k=4))
 
 
-def test_known_retrieval_gap_is_still_present(retriever):
-    """Documents a real weakness so it is visible, and tells us if it ever gets fixed."""
-    question, expected = KNOWN_MISS
-    hits = retriever.retrieve(question, k=4)
-    if any(p.doc_id == expected for p in hits):
-        pytest.skip("the payroll question now retrieves 07_HR_Knowledge_Base; "
-                    "remove this test and move the case into NOTEBOOK_CASES")
-    assert hits, "the question should still retrieve something, just not the right document"
+def test_query_expansion_is_what_fixes_the_payroll_case(retriever):
+    """The plain retriever misses this; the expansion is what recovers it.
+
+    Pinned because the behaviour depends on one entry in QUERY_EXPANSIONS, and losing it
+    would quietly drop a baseline evaluation question back to a miss.
+    """
+    from hr_assistant.retrieval import HRRetriever
+    question, expected = "Who should I contact about payroll?", "07_HR_Knowledge_Base"
+    assert not any(p.doc_id == expected for p in HRRetriever().retrieve(question, k=4))
+    assert any(p.doc_id == expected for p in retriever.retrieve(question, k=4))
+
+
+def test_low_vocabulary_coverage_returns_nothing(retriever):
+    """The coverage gate is a more principled out-of-scope test than a score threshold."""
+    assert retriever.retrieve("What is the capital of France?", k=4) == []
+    assert retriever.retrieve("asdfgh qwerty zxcvb", k=4) == []

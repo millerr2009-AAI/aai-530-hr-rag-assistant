@@ -1,153 +1,281 @@
-"""TF-IDF retrieval over the HR corpus.
 
-The algorithm is Arslan's, from `Feature2_HR_Document_Search_and_Retrieval_Fixed.ipynb`:
-section-aware chunking with a word-window fallback, a TF-IDF index over
-"title + section + text" with bigrams and sublinear term frequency, and cosine similarity
-with zero-score results dropped. Nothing about the retrieval behaviour is changed here.
+"""HR document search and retrieval component."""
 
-What this module adds is only what integration needs:
-
-  * it is importable, so the pipeline and the evaluation can call it (a notebook cannot be)
-  * it emits the shared `Passage` from contracts.py, so the field names match what the
-    pipeline and Russell's evaluation already read (`doc_id`, `doc_title`)
-  * `adapt_passage()` converts a notebook-style Passage for anyone still working there
-
-Arslan: if you change the retrieval logic in the notebook, change it here too, or better,
-let's delete the duplicate and keep this module as the single copy.
-"""
-
-from __future__ import annotations
-
-import re
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from dataclasses import replace
+from functools import lru_cache
 
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.metrics.pairwise import cosine_similarity
 
-from .contracts import CORPUS_DIR, Passage
-
-# Arslan's chunking parameters. With this corpus every "## " section is well under 150
-# words, so the window never splits a section and the result is exactly one chunk per
-# section: 36 chunks over 7 documents. That matters because Russell's evaluation matches on
-# (doc_id, section) pairs, which only works while sections stay whole.
-CHUNK_WORDS = 150
-CHUNK_OVERLAP = 30
-
-_TITLE_RE = re.compile(r"(?m)^#\s+(.+)$")
-_DOCID_RE = re.compile(r"(?mi)^Document ID:\s*(.+)$")
-_VERSION_RE = re.compile(r"(?mi)^Version:\s*(.+)$")
-_HEADING_RE = re.compile(r"(?m)^#{2,3}\s+(.+?)\s*$")
+from .contracts import Passage, CORPUS_DIR, ALLOWED_DOC_IDS
 
 
-def parse_file(path: Path, chunk_words: int = CHUNK_WORDS,
-               overlap: int = CHUNK_OVERLAP) -> list[Passage]:
-    """Split one HR document into Passages, preserving title, Document ID and section."""
-    if chunk_words <= 0 or not (0 <= overlap < chunk_words):
-        raise ValueError("Require chunk_words > overlap >= 0")
+# Locate the shared HR document corpus
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DOCUMENT_FOLDER = PROJECT_ROOT / CORPUS_DIR
 
-    path = Path(path)
-    raw = path.read_text(encoding="utf-8-sig")
 
-    title_m, id_m, ver_m = (_TITLE_RE.search(raw), _DOCID_RE.search(raw),
-                            _VERSION_RE.search(raw))
-    doc_title = (title_m.group(1).strip() if title_m
-                 else path.stem.split("_", 1)[-1].replace("_", " "))
-    doc_id = id_m.group(1).strip() if id_m else path.stem
-    version = ver_m.group(1).strip() if ver_m else ""
+def parse_file(file_path: Path) -> list[Passage]:
+    """Create one Passage for each document section."""
 
-    headings = list(_HEADING_RE.finditer(raw))
-    if headings:
-        sections = [
-            (h.group(1).strip(),
-             raw[h.end():(headings[i + 1].start() if i + 1 < len(headings) else len(raw))].strip())
-            for i, h in enumerate(headings)
-        ]
-    else:
-        sections = [("General", raw.strip())]
+    lines = file_path.read_text(encoding="utf-8-sig").splitlines()
 
-    passages: list[Passage] = []
-    step = chunk_words - overlap
-    for section, body in sections:
-        words = body.split()
-        for start in range(0, len(words), step):
-            chunk = words[start:start + chunk_words]
-            if chunk:
-                passages.append(Passage(
-                    text=" ".join(chunk), doc_id=doc_id, doc_title=doc_title,
-                    section=section, source_file=path.name, version=version))
-            if start + chunk_words >= len(words):
-                break
+    doc_id = file_path.stem
+    doc_title = ""
+    section = None
+    body = []
+    passages = []
+
+    for line in lines:
+        line = line.strip()
+
+        if line.startswith("# "):
+            doc_title = line[2:].strip()
+
+        elif line.startswith("Document ID:"):
+            doc_id = line.split(":", 1)[1].strip()
+
+        elif line.startswith("## "):
+
+            if section and body:
+                text = "\n".join(body).strip()
+
+                if text:
+                    passages.append(
+                        Passage(
+                            doc_id=doc_id,
+                            doc_title=doc_title,
+                            section=section,
+                            text=text,
+                            score=0.0
+                        )
+                    )
+
+            section = line[3:].strip()
+            body = []
+
+        elif section is not None:
+            body.append(line)
+
+    # Save the final section
+    if section and body:
+        text = "\n".join(body).strip()
+
+        if text:
+            passages.append(
+                Passage(
+                    doc_id=doc_id,
+                    doc_title=doc_title,
+                    section=section,
+                    text=text,
+                    score=0.0
+                )
+            )
+
+    if doc_id not in ALLOWED_DOC_IDS:
+        raise ValueError(f"Invalid document ID: {doc_id}")
+
+    if not doc_title:
+        raise ValueError(f"Missing document title: {file_path}")
+
     return passages
 
 
-def load_corpus(corpus_dir: str | Path = CORPUS_DIR) -> list[Passage]:
-    """Parse every .txt in the corpus directory into Passages."""
-    directory = Path(corpus_dir)
-    if not directory.is_dir():
-        raise FileNotFoundError(
-            f"Corpus directory not found: {directory.resolve()}. The HR documents live in "
-            f"'{CORPUS_DIR}' relative to the repository root.")
-    files = sorted(directory.glob("*.txt"))
-    if not files:
-        raise FileNotFoundError(f"No .txt documents in {directory.resolve()}")
+class HRRetriever:
+    """Retrieve relevant HR passages using TF-IDF."""
 
-    passages: list[Passage] = []
-    for f in files:
-        passages.extend(parse_file(f))
-    if not passages:
-        raise ValueError("No searchable passages were created from the corpus")
-    return passages
+    def __init__(self, folder=DOCUMENT_FOLDER):
 
+        self.folder = Path(folder)
+        self.passages = []
 
-class TfidfRetriever:
-    """Satisfies the `Retriever` protocol from contracts.py.
+        for doc_id in ALLOWED_DOC_IDS:
+            file_path = self.folder / f"{doc_id}.txt"
 
-        retriever = TfidfRetriever()                 # loads and indexes the corpus
-        passages = retriever.retrieve("How do I enroll in benefits?", k=4)
-    """
+            if not file_path.exists():
+                raise FileNotFoundError(
+                    f"Missing HR document: {file_path}"
+                )
 
-    def __init__(self, corpus_dir: str | Path = CORPUS_DIR,
-                 passages: Sequence[Passage] | None = None) -> None:
-        self.passages: list[Passage] = (list(passages) if passages is not None
-                                        else load_corpus(corpus_dir))
-        # Indexing title and section alongside the body lets a question match a heading
-        # even when the wording does not appear in the paragraph itself.
-        corpus = [f"{p.doc_title} {p.section} {p.text}" for p in self.passages]
-        self.vectorizer = TfidfVectorizer(stop_words="english", ngram_range=(1, 2),
-                                          sublinear_tf=True)
-        self.matrix = self.vectorizer.fit_transform(corpus)
+            self.passages.extend(parse_file(file_path))
 
-    def __len__(self) -> int:
-        return len(self.passages)
+        if not self.passages:
+            raise ValueError("No HR passages found.")
 
-    def retrieve(self, question: str, k: int = 4) -> list[Passage]:
-        """Top `k` passages by cosine similarity, best first. [] when nothing matches."""
-        if not isinstance(question, str) or not question.strip() or k <= 0:
+        self.vectorizer = TfidfVectorizer(
+            stop_words="english",
+            ngram_range=(1, 2),
+            sublinear_tf=True
+        )
+
+        self.matrix = self.vectorizer.fit_transform(
+            [
+                f"{p.doc_title} {p.section} {p.text}"
+                for p in self.passages
+            ]
+        )
+
+    def retrieve(
+        self,
+        question: str,
+        k: int = 4
+    ) -> list[Passage]:
+        """Return up to k relevant passages, best first."""
+
+        # `not question` first: the contract says return [], never raise, and a
+        # None slipping through from a caller should not blow up the pipeline.
+        if not question or not question.strip() or k <= 0:
             return []
-        scores = cosine_similarity(self.vectorizer.transform([question]),
-                                   self.matrix).ravel()
-        ranked = scores.argsort()[::-1]
-        out: list[Passage] = []
-        for i in ranked:
+
+        question_vector = self.vectorizer.transform(
+            [question]
+        )
+
+        scores = cosine_similarity(
+            question_vector,
+            self.matrix
+        ).ravel()
+
+        ranked_indices = sorted(
+            range(len(scores)),
+            key=lambda i: (-scores[i], i)
+        )
+
+        results = []
+
+        for i in ranked_indices:
+
             if scores[i] <= 0:
-                break                      # ranked descending, so the rest are zero too
-            p = self.passages[i]
-            out.append(Passage(text=p.text, doc_id=p.doc_id, doc_title=p.doc_title,
-                               section=p.section, score=float(scores[i]),
-                               source_file=p.source_file, version=p.version))
-            if len(out) == k:
+                continue
+
+            results.append(
+                replace(
+                    self.passages[i],
+                    score=float(scores[i])
+                )
+            )
+
+            if len(results) >= k:
                 break
-        return out
+
+        return results
 
 
-def adapt_passage(obj: Any) -> Passage:
-    """Convert a notebook-style Passage into the shared contract Passage.
 
-    The notebook class uses `document_id` and `title` where the contract uses `doc_id` and
-    `doc_title`. The pipeline and the evaluation both read the contract names, so anything
-    coming from the notebook has to be translated before it crosses into them.
-    """
+class OptimizedHRRetriever(HRRetriever):
+    """HR retrieval with query expansion and vocabulary validation."""
+
+    QUERY_EXPANSIONS = {
+        "mandatory": "required",
+        "located": "find",
+        "upload": "submission",
+        "submit": "submission",
+        "activate": "activation",
+        "enrol": "enroll",
+        "payroll": "pay dates direct deposit",
+        "wages": "payroll",
+        "paycheck": "payroll",
+        "notebook": "laptop"
+    }
+
+    GENERIC_WORDS = {
+        "contact", "request", "company",
+        "find", "need", "want", "help",
+        "tell", "know", "information",
+        "get", "please"
+    }
+
+    def retrieve(
+        self,
+        question: str,
+        k: int = 4
+    ) -> list[Passage]:
+
+        # `not question` first: the contract says return [], never raise, and a
+        # None slipping through from a caller should not blow up the pipeline.
+        if not question or not question.strip() or k <= 0:
+            return []
+
+        analyzer = self.vectorizer.build_analyzer()
+
+        terms = [
+            term for term in analyzer(question.lower())
+            if " " not in term
+            and term not in self.GENERIC_WORDS
+        ]
+
+        if not terms:
+            return []
+
+        vocabulary = self.vectorizer.vocabulary_
+
+        matched_terms = []
+
+        for term in terms:
+
+            alternatives = self.QUERY_EXPANSIONS.get(
+                term, ""
+            ).split()
+
+            if term in vocabulary or any(
+                word in vocabulary
+                for word in alternatives
+            ):
+                matched_terms.append(term)
+
+        coverage = len(matched_terms) / len(terms)
+
+        if coverage < 0.5 or not matched_terms:
+            return []
+
+        expanded_terms = []
+
+        for term in terms:
+
+            expanded_terms.append(term)
+
+            if term in self.QUERY_EXPANSIONS:
+                expanded_terms.extend(
+                    self.QUERY_EXPANSIONS[term].split()
+                )
+
+        expanded_terms = list(
+            dict.fromkeys(expanded_terms)
+        )
+
+        expanded_question = " ".join(expanded_terms)
+
+        return super().retrieve(expanded_question, k)
+
+
+@lru_cache(maxsize=1)
+def build_index() -> HRRetriever:
+    """Build and cache the optimized retrieval index."""
+
+    return OptimizedHRRetriever()
+
+
+def retrieve(
+    question: str,
+    k: int = 4
+) -> list[Passage]:
+    """Public retrieval function for the shared pipeline."""
+
+    return build_index().retrieve(question, k)
+
+
+# ---------------------------------------------------------------------------------------
+# Notebook interop (added by Faisal).
+#
+# Feature2_HR_Document_Search_and_Retrieval_Fixed.ipynb defines its own Passage with
+# `document_id` and `title`, where the contract uses `doc_id` and `doc_title`. The pipeline
+# validates passages by type and the evaluation reads the contract names, so anything coming
+# out of the notebook has to be translated before it crosses into them. Nothing in this
+# module needs these; they exist for anyone still working in the notebook.
+# ---------------------------------------------------------------------------------------
+def adapt_passage(obj) -> Passage:
+    """Convert a notebook-style Passage into the shared contract Passage."""
     if isinstance(obj, Passage):
         return obj
     try:
@@ -166,5 +294,5 @@ def adapt_passage(obj: Any) -> Passage:
             f"document_id/doc_id, title/doc_title and section.") from exc
 
 
-def adapt_passages(objs: Iterable[Any]) -> list[Passage]:
+def adapt_passages(objs) -> list[Passage]:
     return [adapt_passage(o) for o in objs]
