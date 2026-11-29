@@ -3,3 +3,4 @@
 python-dotenv>=1.0
 requests>=2.31
 pytest>=8.0
+scikit-learn>=1.3
