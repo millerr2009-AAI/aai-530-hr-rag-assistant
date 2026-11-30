@@ -14,7 +14,7 @@ These documents are fictional examples, not official HR policy or legal advice.
 
 - Eight development cases are defined in questions.json.
 - No evaluation results have been recorded by this evaluation workflow.
-- End-to-end testing requires the integrated retriever and generator.
+- The retriever is integrated: Arslan's OptimizedHRRetriever is wired into the pipeline on main. End-to-end testing still requires the real generator; answers currently come from a stub generator.
 - Questions and scoring guidance can be reviewed before integration.
 
 ## Evaluation cases
@@ -32,10 +32,6 @@ These documents are fictional examples, not official HR policy or legal advice.
 
 All current cases are development cases. They may be used for debugging
 and must not be described as held-out or unseen tests.
-
-DEV08 preserves the payroll-contact question marked for review in
-Arslan's recorded notebook output. That existing result is not a new
-run of this evaluation.
 
 ## Reference-answer separation
 
@@ -151,15 +147,9 @@ Do not claim token savings unless token usage was recorded.
 
 Keep Arslan's original notebook results separate from new evaluation runs.
 
-A full-context comparison is optional and has not yet been implemented.
-
 ## Integration dependencies
 
 The proposed pipeline expects shared Passage and Answer objects from
 hr_assistant.contracts.
 
-Arslan's notebook currently defines its own Passage class and a standalone
-retrieve function. End-to-end evaluation requires an agreed adapter or
-shared-interface implementation.
-
-Do not modify teammates' components as part of evaluation without coordination.
+Arslan's retriever (src/hr_assistant/retrieval.py) is wired into the pipeline on main and uses the shared Passage type. This runner is not connected to it yet: --run raises NotImplementedError until build_assistant in run_evaluation.py is updated to build the real retriever and Christian's generator. His notebook keeps its own Passage class, and adapt_passage() converts notebook-style passages.
