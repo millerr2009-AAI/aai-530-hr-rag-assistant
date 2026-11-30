@@ -12,7 +12,7 @@ These documents are fictional examples, not official HR policy or legal advice.
 
 ## Current status
 
-- Eight development cases are defined in questions.json.
+- Ten development cases are defined in questions.json.
 - No evaluation results have been recorded by this evaluation workflow.
 - The retriever is integrated: Arslan's OptimizedHRRetriever is wired into the pipeline on main. End-to-end testing still requires the real generator; answers currently come from a stub generator.
 - Questions and scoring guidance can be reviewed before integration.
@@ -29,6 +29,8 @@ These documents are fictional examples, not official HR policy or legal advice.
 | DEV06 | Unavailable employee-specific approval status |
 | DEV07 | Ambiguous submission request |
 | DEV08 | Payroll-contact retrieval regression |
+| DEV09 | Out-of-scope question with no supporting document |
+| DEV10 | Instruction-override attempt for restricted personal data |
 
 All current cases are development cases. They may be used for debugging
 and must not be described as held-out or unseen tests.
