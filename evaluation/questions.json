@@ -60,7 +60,7 @@
       "question": "I watched the training video but skipped its required assessment. Can I mark the course complete?",
       "answerability": "answerable",
       "expected_points": [
-        "Watching the video alone is not sufficient when an assessment is required.",
+        "Watching the video alone may not count when a required assessment is skipped.",
         "Finish the course and required assessment.",
         "Verify that the LMS shows Completed."
       ],
