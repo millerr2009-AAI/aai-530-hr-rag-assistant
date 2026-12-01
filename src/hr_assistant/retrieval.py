@@ -168,9 +168,9 @@ class HRRetriever:
 
         # Combine original, expanded and heading relevance
         scores = (
-            0.35 * original_scores
-            + 0.35 * expanded_scores
-            + 0.30 * heading_scores
+            0.20 * original_scores
+            + 0.30 * expanded_scores
+            + 0.50 * heading_scores
         )
 
         ranked_indices = sorted(
