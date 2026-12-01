@@ -215,10 +215,13 @@ def build_assistant(mode):
         from hr_assistant.stubs import StubGenerator, StubRetriever
         return HRAssistant(StubRetriever(), StubGenerator())
 
-    raise NotImplementedError(
-        "Real retriever and generator are not wired in yet. "
-        "Import them here once Arslan's and Christian's classes are merged."
-    )
+    if mode == "real":
+        from hr_assistant.generation import LocalHFRAGGenerator
+        from hr_assistant.retrieval import build_index
+
+        return HRAssistant(build_index(), LocalHFRAGGenerator())
+
+    raise ValueError(f"Unknown mode: {mode}")
 
 
 def save_run(records, label, uses_real_components):
