@@ -208,7 +208,7 @@ def load_cases(path=None):
         return json.load(file)["cases"]
 
 
-def build_assistant(mode):
+def build_assistant(mode, generator="qwen"):
     from hr_assistant.pipeline import HRAssistant
 
     if mode == "stub":
@@ -219,7 +219,12 @@ def build_assistant(mode):
         from hr_assistant.generation import LocalHFRAGGenerator
         from hr_assistant.retrieval import build_index
 
-        return HRAssistant(build_index(), LocalHFRAGGenerator())
+        if generator == "gemini":
+            from gemini_client import GeminiClient
+            gen = LocalHFRAGGenerator(client=GeminiClient())
+        else:
+            gen = LocalHFRAGGenerator()
+        return HRAssistant(build_index(), gen)
 
     raise ValueError(f"Unknown mode: {mode}")
 
@@ -246,6 +251,7 @@ if __name__ == "__main__":
     parser.add_argument("--run", action="store_true",
                         help="Run all cases against the real components.")
     parser.add_argument("--label", default=None)
+    parser.add_argument("--generator", choices=["qwen", "gemini"], default="qwen")
     args = parser.parse_args()
 
     if args.smoke_test:
@@ -253,7 +259,7 @@ if __name__ == "__main__":
     elif args.stub or args.run:
         mode = "stub" if args.stub else "real"
         label = args.label or ("stub_run" if args.stub else "real_run")
-        records = evaluate(build_assistant(mode), load_cases(), label)
+        records = evaluate(build_assistant(mode, args.generator), load_cases(), label)
         path = save_run(records, label, uses_real_components=(mode == "real"))
         done = sum(r["run_status"] == "completed" for r in records)
         print(f"{done}/{len(records)} cases completed. Saved: {path}")
