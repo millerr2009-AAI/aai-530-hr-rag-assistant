@@ -19,7 +19,9 @@ DOCUMENT_FOLDER = PROJECT_ROOT / CORPUS_DIR
 def parse_file(file_path: Path) -> list[Passage]:
     """Create one Passage for each document section."""
 
-    lines = file_path.read_text(encoding="utf-8-sig").splitlines()
+    lines = file_path.read_text(
+        encoding="utf-8-sig"
+    ).splitlines()
 
     doc_id = file_path.stem
     doc_title = ""
@@ -77,20 +79,22 @@ def parse_file(file_path: Path) -> list[Passage]:
         raise ValueError(f"Invalid document ID: {doc_id}")
 
     if not doc_title:
-        raise ValueError(f"Missing document title: {file_path}")
+        raise ValueError(
+            f"Missing document title: {file_path}"
+        )
 
     return passages
 
 
 class HRRetriever:
-    """Retrieve relevant HR passages using TF-IDF."""
+    """Retrieve relevant HR passages using weighted TF-IDF."""
 
     def __init__(self, folder=DOCUMENT_FOLDER):
 
         self.folder = Path(folder)
         self.passages = []
 
-        for doc_id in ALLOWED_DOC_IDS:
+        for doc_id in sorted(ALLOWED_DOC_IDS):
             file_path = self.folder / f"{doc_id}.txt"
 
             if not file_path.exists():
@@ -103,39 +107,71 @@ class HRRetriever:
         if not self.passages:
             raise ValueError("No HR passages found.")
 
+        # Index document titles, headings and content
         self.vectorizer = TfidfVectorizer(
             stop_words="english",
             ngram_range=(1, 2),
             sublinear_tf=True
         )
 
-        self.matrix = self.vectorizer.fit_transform(
-            [
-                f"{p.doc_title} {p.section} {p.text}"
-                for p in self.passages
-            ]
+        self.matrix = self.vectorizer.fit_transform([
+            f"{p.doc_title} {p.section} {p.text}"
+            for p in self.passages
+        ])
+
+        # Separate index for section headings
+        self.heading_vectorizer = TfidfVectorizer(
+            stop_words="english",
+            ngram_range=(1, 2),
+            sublinear_tf=True
         )
 
-    def retrieve(
+        self.heading_matrix = (
+            self.heading_vectorizer.fit_transform([
+                p.section for p in self.passages
+            ])
+        )
+
+    def rank_passages(
         self,
         question: str,
+        expanded_question: str,
         k: int = 4
     ) -> list[Passage]:
-        """Return up to k relevant passages, best first."""
 
-        # `not question` first: the contract says return [], never raise, and a
-        # None slipping through from a caller should not blow up the pipeline.
-        if not question or not question.strip() or k <= 0:
-            return []
-
-        question_vector = self.vectorizer.transform(
+        original_vector = self.vectorizer.transform(
             [question]
         )
 
-        scores = cosine_similarity(
-            question_vector,
+        original_scores = cosine_similarity(
+            original_vector,
             self.matrix
         ).ravel()
+
+        expanded_vector = self.vectorizer.transform(
+            [expanded_question]
+        )
+
+        expanded_scores = cosine_similarity(
+            expanded_vector,
+            self.matrix
+        ).ravel()
+
+        heading_vector = self.heading_vectorizer.transform(
+            [expanded_question]
+        )
+
+        heading_scores = cosine_similarity(
+            heading_vector,
+            self.heading_matrix
+        ).ravel()
+
+        # Combine original, expanded and heading relevance
+        scores = (
+            0.35 * original_scores
+            + 0.35 * expanded_scores
+            + 0.30 * heading_scores
+        )
 
         ranked_indices = sorted(
             range(len(scores)),
@@ -161,22 +197,58 @@ class HRRetriever:
 
         return results
 
+    def retrieve(
+        self,
+        question: str,
+        k: int = 4
+    ) -> list[Passage]:
+
+        if not question or not question.strip() or k <= 0:
+            return []
+
+        return self.rank_passages(
+            question,
+            question,
+            k
+        )
 
 
 class OptimizedHRRetriever(HRRetriever):
-    """HR retrieval with query expansion and vocabulary validation."""
+    """HR retrieval with query expansion and section ranking."""
 
     QUERY_EXPANSIONS = {
+        # Existing query expansions
         "mandatory": "required",
         "located": "find",
         "upload": "submission",
         "submit": "submission",
         "activate": "activation",
-        "enrol": "enroll",
+        "enrol": "enroll enrollment",
         "payroll": "pay dates direct deposit",
         "wages": "payroll",
         "paycheck": "payroll",
-        "notebook": "laptop"
+        "notebook": "laptop",
+
+        # Training and deadline terminology
+        "miss": "missed",
+        "missed": "miss",
+        "late": "missed overdue",
+        "overdue": "missed deadline",
+        "deadline": "deadlines due date",
+        "deadlines": "deadline due date",
+        "training": "course courses",
+        "course": "training courses",
+        "courses": "training course",
+
+        # Benefits enrollment terminology
+        "benefit": "benefits",
+        "benefits": "benefit",
+        "enroll": "enrollment",
+        "enrollment": "enroll",
+        "enrolling": "enrollment enroll",
+        "window": "period",
+        "period": "window",
+        "eligible": "eligibility"
     }
 
     GENERIC_WORDS = {
@@ -192,8 +264,6 @@ class OptimizedHRRetriever(HRRetriever):
         k: int = 4
     ) -> list[Passage]:
 
-        # `not question` first: the contract says return [], never raise, and a
-        # None slipping through from a caller should not blow up the pipeline.
         if not question or not question.strip() or k <= 0:
             return []
 
@@ -209,7 +279,6 @@ class OptimizedHRRetriever(HRRetriever):
             return []
 
         vocabulary = self.vectorizer.vocabulary_
-
         matched_terms = []
 
         for term in terms:
@@ -226,6 +295,7 @@ class OptimizedHRRetriever(HRRetriever):
 
         coverage = len(matched_terms) / len(terms)
 
+        # Preserve existing vocabulary validation
         if coverage < 0.5 or not matched_terms:
             return []
 
@@ -240,13 +310,62 @@ class OptimizedHRRetriever(HRRetriever):
                     self.QUERY_EXPANSIONS[term].split()
                 )
 
+        term_set = set(expanded_terms)
+
+        # Context-aware training deadline expansion
+        training_terms = {
+            "training", "course", "courses"
+        }
+
+        deadline_terms = {
+            "miss", "missed", "late", "overdue",
+            "deadline", "deadlines", "due"
+        }
+
+        if (
+            term_set.intersection(training_terms)
+            and term_set.intersection(deadline_terms)
+        ):
+            expanded_terms.extend([
+                "employee training",
+                "missed deadlines",
+                "training deadline"
+            ])
+
+        # Context-aware benefits enrollment expansion
+        benefits_terms = {
+            "benefit", "benefits"
+        }
+
+        enrollment_terms = {
+            "enroll", "enrollment", "enrolling",
+            "window", "period", "deadline",
+            "deadlines", "days", "long", "time"
+        }
+
+        if (
+            term_set.intersection(benefits_terms)
+            and term_set.intersection(enrollment_terms)
+        ):
+            expanded_terms.extend([
+                "benefits enrollment",
+                "enrollment window",
+                "enrollment period"
+            ])
+
         expanded_terms = list(
             dict.fromkeys(expanded_terms)
         )
 
-        expanded_question = " ".join(expanded_terms)
+        expanded_question = (
+            question + " " + " ".join(expanded_terms)
+        )
 
-        return super().retrieve(expanded_question, k)
+        return self.rank_passages(
+            question,
+            expanded_question,
+            k
+        )
 
 
 @lru_cache(maxsize=1)
@@ -265,33 +384,44 @@ def retrieve(
     return build_index().retrieve(question, k)
 
 
-# ---------------------------------------------------------------------------------------
 # Notebook interop (added by Faisal).
-#
-# Feature2_HR_Document_Search_and_Retrieval_Fixed.ipynb defines its own Passage with
-# `document_id` and `title`, where the contract uses `doc_id` and `doc_title`. The pipeline
-# validates passages by type and the evaluation reads the contract names, so anything coming
-# out of the notebook has to be translated before it crosses into them. Nothing in this
-# module needs these; they exist for anyone still working in the notebook.
-# ---------------------------------------------------------------------------------------
+# Convert notebook passages to the shared Passage contract.
+
 def adapt_passage(obj) -> Passage:
-    """Convert a notebook-style Passage into the shared contract Passage."""
+    """Convert a notebook-style Passage into the shared contract."""
+
     if isinstance(obj, Passage):
         return obj
+
     try:
         return Passage(
             text=obj.text,
-            doc_id=getattr(obj, "doc_id", None) or obj.document_id,
-            doc_title=getattr(obj, "doc_title", None) or obj.title,
+            doc_id=(
+                getattr(obj, "doc_id", None)
+                or obj.document_id
+            ),
+            doc_title=(
+                getattr(obj, "doc_title", None)
+                or obj.title
+            ),
             section=obj.section,
-            score=float(getattr(obj, "score", 0.0) or 0.0),
-            source_file=getattr(obj, "source", "") or getattr(obj, "source_file", ""),
+            score=float(
+                getattr(obj, "score", 0.0) or 0.0
+            ),
+            source_file=(
+                getattr(obj, "source", "")
+                or getattr(obj, "source_file", "")
+            ),
             version=getattr(obj, "version", ""),
         )
+
     except AttributeError as exc:
         raise TypeError(
-            f"Cannot adapt {type(obj).__name__} to Passage: {exc}. Expected text, "
-            f"document_id/doc_id, title/doc_title and section.") from exc
+            f"Cannot adapt {type(obj).__name__} "
+            f"to Passage: {exc}. Expected text, "
+            f"document_id/doc_id, title/doc_title "
+            f"and section."
+        ) from exc
 
 
 def adapt_passages(objs) -> list[Passage]:
