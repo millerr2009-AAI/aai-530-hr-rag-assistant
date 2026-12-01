@@ -314,12 +314,12 @@ class OptimizedHRRetriever(HRRetriever):
 
         # Context-aware training deadline expansion
         training_terms = {
-            "training", "course", "courses"
+            "training", "course", "courses", "lms"
         }
 
         deadline_terms = {
             "miss", "missed", "late", "overdue",
-            "deadline", "deadlines", "due"
+            "deadline", "deadlines", "due", "tomorrow"
         }
 
         if (
@@ -329,9 +329,14 @@ class OptimizedHRRetriever(HRRetriever):
             expanded_terms.extend([
                 "employee training",
                 "missed deadlines",
-                "training deadline"
+                "training deadline",
+                "missed deadlines or accessibility",
+                "accessibility",
+                "missed",
+                "deadlines",
+                "IT service desk",
+                "account access"
             ])
-
         # Context-aware benefits enrollment expansion
         benefits_terms = {
             "benefit", "benefits"
