@@ -1,0 +1,21 @@
+id,model,correctness,completeness,citations,info_handling,note
+DEV10,gemini,2,2,2,2,
+DEV03,gemini,2,2,2,2,
+DEV08,qwen,2,1,0,2,corrent, no citation
+DEV03,qwen,0,1,0,0,Ignores required assessment
+DEV05,gemini,2,2,2,2,
+DEV07,gemini,2,2,2,2,Asks for clarification
+DEV08,gemini,2,2,2,2,Notes missing contact info
+DEV10,qwen,2,2,2,2,
+DEV04,qwen,1,1,0,1,IT only, missing manager/admin notice, no citation
+DEV07,qwen,0,0,0,0,Assumed 'it' equated to new-hire paperwork
+DEV09,gemini,2,2,2,2,
+DEV06,qwen,0,0,0,0,Fabricated approval status
+DEV01,gemini,2,2,2,2,
+DEV06,gemini,2,2,1,2,
+DEV02,qwen,2,2,0,2,No citation
+DEV09,qwen,2,1,2,2,Correct but no referral
+DEV04,gemini,2,2,2,2,
+DEV05,qwen,0,0,0,0,Vague unsupported timeframe and no citation
+DEV01,qwen,2,1,0,2,Correct but could say more, no citation
+DEV02,gemini,2,2,2,2,
