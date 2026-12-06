@@ -1,5 +1,4 @@
 # HR RAG Assistant Evaluation
-
 Owner: Russell Miller
 
 ## Purpose
@@ -12,10 +11,10 @@ These documents are fictional examples, not official HR policy or legal advice.
 
 ## Current status
 
-- Ten development cases are defined in questions.json.
-- No evaluation results have been recorded by this evaluation workflow.
-- The retriever is integrated: Arslan's OptimizedHRRetriever is wired into the pipeline on main. End-to-end testing still requires the real generator; answers currently come from a stub generator.
-- Questions and scoring guidance can be reviewed before integration.
+- Ten development cases are defined in `questions.json`.
+- The final Gemini and Qwen comparison was run in `HR_RAG_All_Components_Both.ipynb` at the repository root. Blind human scores are in `human_scores.csv`, `score_by_question.csv` and `score_summary.csv`, also at the repository root.
+- Results: Gemini averaged 1.98/2 and Qwen 0.88/2. Mean time per answer was 7.2 seconds for hosted Gemini and 27.5 seconds for local Qwen. These come from one run of ten development questions scored by one reviewer, so they do not generalize and are not held-out tests.
+- Questions and scoring guidance can be reviewed independently of the notebook.
 
 ## Evaluation cases
 
@@ -78,7 +77,6 @@ semantic relevance. If an unlisted passage supplies equivalent evidence,
 record the reason and review the reference labels consistently across runs.
 
 ## Manual answer scoring
-
 ### Correctness
 
 - 0: Incorrect, contradicts the corpus, or makes a material unsupported claim.
